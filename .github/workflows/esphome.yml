@@ -1,0 +1,67 @@
+name: Build ESPHome example
+
+# Compiles the ESPHome external component (radio154_zigbee) with the
+# virtual temperature/humidity example for a NodeMCU 1.0 (ESP-12E).
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - "esphome/**"
+      - "examples/**"
+      - "ESP8266-ZigBeeV1/ESP8266v1/src/**"
+      - ".github/workflows/esphome.yml"
+  pull_request:
+    paths:
+      - "esphome/**"
+      - "examples/**"
+      - "ESP8266-ZigBeeV1/ESP8266v1/src/**"
+      - ".github/workflows/esphome.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esphome-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  esphome:
+    name: ESPHome virtual temp (NodeMCU)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install ESPHome
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install esphome
+          esphome version
+
+      - name: Validate configuration
+        run: esphome config examples/esphome-virtual-temp.yaml
+
+      - name: Compile firmware
+        run: esphome compile examples/esphome-virtual-temp.yaml
+
+      - name: Collect firmware artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find examples/.esphome -name 'firmware*.bin' -exec cp -v {} dist/ \;
+          ls -lh dist
+          sha256sum dist/* | tee dist/SHA256SUMS.txt
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: esphome-virtual-temp-nodemcuv2
+          path: dist
+          if-no-files-found: error

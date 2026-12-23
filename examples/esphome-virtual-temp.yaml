@@ -1,0 +1,91 @@
+# ESPHome + Radio154: virtual temperature/humidity sensor over Zigbee.
+#
+# The NodeMCU joins Zigbee2MQTT/ZHA as an emulated Xiaomi WSDCGQ01LM and
+# reports the template sensor values below. Replace the template lambdas
+# with a real sensor (BME280, SHT3x, DHT...) to report physical readings.
+#
+# IMPORTANT: no wifi:, api: or ota: here. The ESP8266 has one radio and
+# Radio154 owns it for IEEE 802.15.4. Flash over USB, watch the serial
+# log, and manage the device from Zigbee2MQTT/ZHA.
+#
+# Build settings are not optional: CPU 160 MHz, MMU 16KB cache + 48KB
+# IRAM and the 4M2M flash layout are hard requirements of the upstream
+# stack (its credential journal checks the linker symbols).
+
+esphome:
+  name: radio154-virtual-temp
+  friendly_name: Radio154 Virtual Temp
+  platformio_options:
+    board_build.f_cpu: 160000000L
+    board_build.ldscript: eagle.flash.4m2m.ld
+  build_flags:
+    - "-DPIO_FRAMEWORK_ARDUINO_MMU_CACHE16_IRAM48"
+
+esp8266:
+  board: nodemcuv2
+  framework:
+    version: recommended  # ESP8266 Arduino core 3.1.2
+
+logger:
+  baud_rate: 115200
+
+external_components:
+  - source:
+      type: local
+      path: ../esphome/components
+    components: [radio154_zigbee]
+
+sensor:
+  # Virtual temperature: slow sine wave around 22.5 C.
+  - platform: template
+    name: "Virtual Temperature"
+    id: virtual_temperature
+    unit_of_measurement: "°C"
+    device_class: temperature
+    accuracy_decimals: 2
+    update_interval: 10s
+    lambda: |-
+      return 22.5f + 1.5f * sinf(millis() / 60000.0f);
+
+  # Virtual humidity: slow sine wave around 48 %.
+  - platform: template
+    name: "Virtual Humidity"
+    id: virtual_humidity
+    unit_of_measurement: "%"
+    device_class: humidity
+    accuracy_decimals: 2
+    update_interval: 10s
+    lambda: |-
+      return 48.0f + 5.0f * cosf(millis() / 90000.0f);
+
+radio154_zigbee:
+  id: zigbee
+  temperature_sensor: virtual_temperature
+  humidity_sensor: virtual_humidity
+  poll_interval: 1s
+  report_interval: 60s
+  # Fill in your coordinator's values (Zigbee2MQTT: Settings -> Advanced),
+  # open "Permit join (Coordinator)", then press the FLASH button (GPIO0)
+  # or set auto_join: true for a one-off pairing boot.
+  channel: 11
+  pan_id: 0x1a62
+  extended_pan_id: "00124b0000000000"
+  auto_join: false
+
+binary_sensor:
+  # NodeMCU FLASH button: short press = join, long press = forget locally.
+  - platform: gpio
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "Join Button"
+    on_click:
+      - min_length: 50ms
+        max_length: 1000ms
+        then:
+          - lambda: "id(zigbee).join();"
+      - min_length: 3000ms
+        max_length: 10000ms
+        then:
+          - lambda: "id(zigbee).forget();"
