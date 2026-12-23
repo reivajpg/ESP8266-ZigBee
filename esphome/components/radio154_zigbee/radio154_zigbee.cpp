@@ -3,6 +3,9 @@
 #include "esphome/core/log.h"
 
 // Upstream Radio154 sources, staged flat by __init__.py at codegen time.
+// RADIO154_INTERNAL opts this TU into the staged upstream headers; see
+// _stage_upstream_sources() for why they are hidden otherwise.
+#define RADIO154_INTERNAL
 #include "Radio154.h"
 #include "ZigDevice.h"
 

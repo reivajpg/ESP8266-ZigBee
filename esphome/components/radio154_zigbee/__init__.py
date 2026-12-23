@@ -83,8 +83,25 @@ def _stage_upstream_sources():
             "Use this component from a full checkout/fork of ESP8266-ZigBee."
         )
     for src in upstream.iterdir():
-        if src.suffix in (".h", ".cpp", ".S") and src.name != "Protocol.h":
-            shutil.copyfile(src, component_dir / src.name)
+        if src.suffix not in (".h", ".cpp", ".S") or src.name == "Protocol.h":
+            continue
+        dst = component_dir / src.name
+        if src.suffix == ".S":
+            shutil.copyfile(src, dst)
+            continue
+        text = src.read_text()
+        if src.suffix == ".h":
+            # ESPHome's generated main.cpp includes every header in the
+            # component directory. The upstream headers are not
+            # self-contained (Boost154.h needs Hardware154.h's register
+            # helpers first, etc.), so hide them unless the including
+            # translation unit opts in with RADIO154_INTERNAL.
+            text = (
+                "#ifdef RADIO154_INTERNAL\n" + text + "\n#endif  // RADIO154_INTERNAL\n"
+            )
+        else:  # .cpp: upstream translation units opt in.
+            text = "#define RADIO154_INTERNAL\n" + text
+        dst.write_text(text)
 
 
 async def to_code(config):
