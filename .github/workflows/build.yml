@@ -1,0 +1,140 @@
+name: Build ESP8266-ZigBee
+
+# Verification + compilation for the Radio154 sketch.
+# Builds both the board the author tested (LOLIN/WEMOS D1 mini) and a
+# NodeMCU 1.0 (ESP-12E), each in two variants:
+#   - scanner: RADIO154_CLOCK_LAB disabled, no 320 MHz overclock.
+#              Network scanner / sniffer only.
+#   - full:    as shipped upstream, with the experimental 320 MHz
+#              windows required for Zigbee pairing.
+# Settings follow the upstream README: ESP8266 Arduino core 3.1.2,
+# CPU 160 MHz, MMU 16KB cache + 48KB IRAM (IRAM, no 2nd heap),
+# flash 4MB (FS:2MB OTA:~1019KB).
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.label }} · ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: nodemcuv2
+            label: NodeMCU 1.0 (ESP-12E)
+            variant: scanner
+            clock_lab: "off"
+          - board: nodemcuv2
+            label: NodeMCU 1.0 (ESP-12E)
+            variant: full
+            clock_lab: "on"
+          - board: d1_mini
+            label: LOLIN/WEMOS D1 mini
+            variant: scanner
+            clock_lab: "off"
+          - board: d1_mini
+            label: LOLIN/WEMOS D1 mini
+            variant: full
+            clock_lab: "on"
+
+    env:
+      SKETCH_DIR: ESP8266-ZigBeeV1/ESP8266v1
+      CLOCK_LAB_H: ESP8266-ZigBeeV1/ESP8266v1/src/ClockLab.h
+      FQBN: esp8266:esp8266:${{ matrix.board }}:xtal=160,mmu=4816,eesz=4M2M
+      OUT_DIR: build/${{ matrix.board }}-${{ matrix.variant }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify sketch layout
+        run: |
+          set -euo pipefail
+          test -f "$SKETCH_DIR/ESP8266v1.ino"
+          # The assembly receiver must keep its uppercase .S extension.
+          test -f "$SKETCH_DIR/src/Stream154.S"
+          test -f "ESP8266-ZigBeeV1/Radio154-0.2.10.html"
+          echo "Sketch layout OK"
+          ls -R "$SKETCH_DIR"
+
+      - name: Set clock-lab variant (${{ matrix.variant }})
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.clock_lab }}" = "off" ]; then
+            sed -i 's|^#define RADIO154_CLOCK_LAB 1|// #define RADIO154_CLOCK_LAB 1|' "$CLOCK_LAB_H"
+          fi
+          echo "ClockLab.h now:"
+          cat "$CLOCK_LAB_H"
+          if [ "${{ matrix.clock_lab }}" = "off" ]; then
+            ! grep -q '^#define RADIO154_CLOCK_LAB' "$CLOCK_LAB_H"
+          else
+            grep -q '^#define RADIO154_CLOCK_LAB 1' "$CLOCK_LAB_H"
+          fi
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP8266 core 3.1.2
+        run: |
+          set -euo pipefail
+          arduino-cli core update-index \
+            --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+          arduino-cli core install esp8266:esp8266@3.1.2 \
+            --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+          arduino-cli core list
+
+      - name: Show board options used
+        run: arduino-cli board details --fqbn "$FQBN"
+
+      - name: Compile sketch
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          arduino-cli compile \
+            --fqbn "$FQBN" \
+            --warnings all \
+            --output-dir "$OUT_DIR" \
+            "$SKETCH_DIR"
+          cp ESP8266-ZigBeeV1/Radio154-0.2.10.html "$OUT_DIR/"
+          ls -lh "$OUT_DIR"
+
+      - name: Verify firmware artifact
+        run: |
+          set -euo pipefail
+          BIN="$(find "$OUT_DIR" -maxdepth 1 -name '*.bin' | head -n 1)"
+          test -n "$BIN"
+          SIZE="$(stat -c%s "$BIN")"
+          echo "Firmware: $BIN ($SIZE bytes)"
+          # 4MB (FS:2MB OTA:~1019KB) layout: max sketch size is 1044464 bytes.
+          if [ "$SIZE" -gt 1044464 ]; then
+            echo "::error::Firmware ($SIZE bytes) exceeds the 1019KB OTA partition"
+            exit 1
+          fi
+          sha256sum "$OUT_DIR"/* | tee "$OUT_DIR/SHA256SUMS.txt"
+          {
+            echo "### ${{ matrix.label }} · ${{ matrix.variant }}"
+            echo ""
+            echo "- FQBN: \`$FQBN\`"
+            echo "- ESP8266 core: 3.1.2"
+            echo "- 320 MHz clock lab: ${{ matrix.clock_lab }}"
+            echo "- Firmware size: $SIZE bytes"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.board }}-${{ matrix.variant }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
