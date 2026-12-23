@@ -9,7 +9,7 @@ Hardware154.h
 Phy154.h
 Radio154.cpp
 Radio154.h
-Stream154.S
+Stream154_asm.cpp
 Streaming154.h
 Timing154.h
 ZigDevice.cpp
