@@ -2,9 +2,9 @@
 
 #include "esphome/core/log.h"
 
-// Upstream Radio154 sources, staged by __init__.py at codegen time.
-#include "upstream/Radio154.h"
-#include "upstream/ZigDevice.h"
+// Upstream Radio154 sources, staged flat by __init__.py at codegen time.
+#include "Radio154.h"
+#include "ZigDevice.h"
 
 #include <cmath>
 

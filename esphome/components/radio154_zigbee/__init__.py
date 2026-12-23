@@ -69,10 +69,10 @@ def _stage_upstream_sources():
     """Copy the upstream Radio154 sources next to this component.
 
     The sketch sources stay the single source of truth in
-    ESP8266-ZigBeeV1/ESP8266v1/src; ESPHome only compiles files inside the
-    component directory, so stage copies under upstream/ at codegen time.
-    Protocol.h is deliberately excluded: ESPHome replaces the serial
-    console protocol.
+    ESP8266-ZigBeeV1/ESP8266v1/src; ESPHome only copies top-level files
+    from the component directory into the build, so stage flat copies
+    next to this file at codegen time (see .gitignore). Protocol.h is
+    deliberately excluded: ESPHome replaces the serial console protocol.
     """
     component_dir = Path(__file__).resolve().parent
     repo_root = component_dir.parents[2]
@@ -82,11 +82,9 @@ def _stage_upstream_sources():
             f"Upstream Radio154 sources not found at {upstream}. "
             "Use this component from a full checkout/fork of ESP8266-ZigBee."
         )
-    staged = component_dir / "upstream"
-    staged.mkdir(exist_ok=True)
     for src in upstream.iterdir():
         if src.suffix in (".h", ".cpp", ".S") and src.name != "Protocol.h":
-            shutil.copyfile(src, staged / src.name)
+            shutil.copyfile(src, component_dir / src.name)
 
 
 async def to_code(config):
